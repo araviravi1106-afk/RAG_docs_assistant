@@ -1,5 +1,6 @@
 
 import os
+import streamlit as st
 
 from dotenv import load_dotenv
 
@@ -17,50 +18,56 @@ from image_search import search_images
 load_dotenv()
 
 
+def get_secret(key):
+
+    try:
+        return (
+            st.secrets.get(key)
+            or os.getenv(key)
+        )
+
+    except Exception:
+        return os.getenv(key)
+
+
 # ==========================================
-# 2. OMNIROUTE CONFIGURATION
+# 2. GROQ API CONFIGURATION
 # ==========================================
 
-OMNIROUTE_API_KEY = os.getenv(
-    "OMNIROUTE_API_KEY"
-)
+GROQ_API_KEY = get_secret("GROQ_API_KEY")
 
-OMNIROUTE_BASE_URL = os.getenv(
-    "OMNIROUTE_BASE_URL"
-)
-
-GROQ_MODEL = os.getenv(
-    "GROQ_MODEL"
-)
+GROQ_MODEL = get_secret("GROQ_MODEL")
 
 
-if not OMNIROUTE_API_KEY:
+if not GROQ_API_KEY:
+
     raise ValueError(
-        "OMNIROUTE_API_KEY is missing in .env"
+        "GROQ_API_KEY is missing. "
+        "Configure it in Streamlit Cloud Secrets "
+        "or your local .env file."
     )
 
-if not OMNIROUTE_BASE_URL:
-    raise ValueError(
-        "OMNIROUTE_BASE_URL is missing in .env"
-    )
 
 if not GROQ_MODEL:
+
     raise ValueError(
-        "GROQ_MODEL is missing in .env"
+        "GROQ_MODEL is missing. "
+        "Configure it in Streamlit Cloud Secrets "
+        "or your local .env file."
     )
 
 
 # ==========================================
-# 3. INITIALIZE LLM
+# 3. INITIALIZE GROQ LLM
 # ==========================================
 
 llm = ChatOpenAI(
 
     model=GROQ_MODEL,
 
-    api_key=OMNIROUTE_API_KEY,
+    api_key=GROQ_API_KEY,
 
-    base_url=OMNIROUTE_BASE_URL,
+    base_url="https://api.groq.com/openai/v1",
 
     temperature=0.2
 
@@ -165,33 +172,41 @@ Content:
 def is_image_search_allowed(results):
 
     if not results:
+
         return False
 
     access_modes = [
 
-        result.get(
-            "access_mode",
-            "private"
+        str(
+            result.get(
+                "access_mode",
+                "private"
+            )
         ).lower()
 
         for result in results
 
     ]
 
-    # Image search is allowed only when
-    # every retrieved source is Public.
+    # Every retrieved document must be Public.
 
     return all(
+
         mode == "public"
+
         for mode in access_modes
+
     )
 
 
 # ==========================================
-# 7. GENERATE ANSWER
+# 7. GENERATE ANSWER USING GROQ
 # ==========================================
 
-def generate_llm_answer(question, context):
+def generate_llm_answer(
+    question,
+    context
+):
 
     chain = prompt | llm
 
@@ -219,28 +234,45 @@ def get_relevant_images(
     if not image_search_allowed:
 
         print(
-            "Image search blocked: Private source detected."
+            "Image search blocked: "
+            "Private source detected."
         )
 
         return []
 
-    # Use only the question and answer derived
-    # from Public documents as image search input.
-    # Never send Private document content.
+
+    # Image search is permitted only for
+    # Public-only retrieval results.
+    #
+    # Do not send document contents to SerpApi.
+    # Search using the user's question and
+    # generated answer only after Public-only
+    # retrieval has been confirmed.
 
     search_query = f"{question} {answer}"
 
     search_query = search_query[:500]
 
-    images = search_images(
+    try:
 
-        query=search_query,
+        images = search_images(
 
-        num_images=3
+            query=search_query,
 
-    )
+            num_images=3
 
-    return images
+        )
+
+        return images
+
+    except Exception as error:
+
+        print(
+            "Image search failed:",
+            error
+        )
+
+        return []
 
 
 # ==========================================
@@ -261,6 +293,7 @@ def generate_answer(question):
 
         }
 
+
     print("\n================================")
 
     print("RAG DOCUMENT ASSISTANT")
@@ -269,7 +302,7 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 1: HYBRID RETRIEVAL
+    # STEP 1: RETRIEVE DOCUMENTS
     # --------------------------------------
 
     print("\nSearching documents...")
@@ -281,6 +314,7 @@ def generate_answer(question):
         k=3
 
     )
+
 
     if not results:
 
@@ -299,17 +333,47 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 2: FORMAT CONTEXT
+    # STEP 2: DEBUG ACCESS MODES
+    # --------------------------------------
+
+    print("\n========== ACCESS MODE DEBUG ==========")
+
+    for index, result in enumerate(
+        results,
+        start=1
+    ):
+
+        print(
+            f"Document {index}:",
+            result["metadata"].get(
+                "source",
+                "Unknown"
+            )
+        )
+
+        print(
+            "Access Mode:",
+            result.get(
+                "access_mode",
+                "private"
+            )
+        )
+
+    print("=======================================")
+
+
+    # --------------------------------------
+    # STEP 3: FORMAT CONTEXT
     # --------------------------------------
 
     context = format_context(results)
 
 
     # --------------------------------------
-    # STEP 3: GENERATE LLM ANSWER
+    # STEP 4: GENERATE ANSWER
     # --------------------------------------
 
-    print("\nGenerating answer using OmniRoute...")
+    print("\nGenerating answer using Groq...")
 
     answer = generate_llm_answer(
 
@@ -321,7 +385,7 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 4: PREPARE SOURCE DETAILS
+    # STEP 5: PREPARE SOURCE DETAILS
     # --------------------------------------
 
     sources = []
@@ -340,7 +404,7 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 5: CHECK PUBLIC / PRIVATE
+    # STEP 6: CHECK PUBLIC / PRIVATE
     # --------------------------------------
 
     image_search_allowed = is_image_search_allowed(
@@ -349,8 +413,10 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 6: IMAGE SEARCH
+    # STEP 7: IMAGE SEARCH
     # --------------------------------------
+
+    print("\nChecking image search permission...")
 
     images = get_relevant_images(
 
@@ -364,19 +430,26 @@ def generate_answer(question):
 
 
     # --------------------------------------
-    # STEP 7: RETURN COMPLETE RESULT
+    # STEP 8: RETURN RESULTS
     # --------------------------------------
 
     print("\nAnswer generated successfully.")
 
-    print("Retrieved sources:", len(sources))
+    print(
+        "Retrieved sources:",
+        len(sources)
+    )
 
-    print("Images found:", len(images))
+    print(
+        "Images found:",
+        len(images)
+    )
 
     print(
         "Image search allowed:",
         image_search_allowed
     )
+
 
     return {
 
@@ -390,7 +463,7 @@ def generate_answer(question):
 
 
 # ==========================================
-# 10. TEST LLM
+# 10. TEST APPLICATION
 # ==========================================
 
 if __name__ == "__main__":
@@ -401,9 +474,11 @@ if __name__ == "__main__":
 
     result = generate_answer(question)
 
+
     print("\n========== ANSWER ==========\n")
 
     print(result["answer"])
+
 
     print("\n========== SOURCES ==========\n")
 
@@ -417,21 +492,40 @@ if __name__ == "__main__":
 
         print(f"\nSource {index}")
 
-        print("Content:", source["content"])
+        print(
+            "Content:",
+            source["content"]
+        )
 
-        print("Metadata:", source["metadata"])
+        print(
+            "Metadata:",
+            source["metadata"]
+        )
 
         print(
             "Hybrid Score:",
-            round(source["hybrid_score"], 5)
+            round(
+                source["hybrid_score"],
+                5
+            )
         )
+
 
     print("\n========== IMAGES ==========\n")
 
     for image in result["images"]:
 
-        print("Title:", image["title"])
+        print(
+            "Title:",
+            image["title"]
+        )
 
-        print("Image:", image["image_url"])
+        print(
+            "Image:",
+            image["image_url"]
+        )
 
-        print("Source:", image["source_url"])
+        print(
+            "Source:",
+            image["source_url"]
+        )

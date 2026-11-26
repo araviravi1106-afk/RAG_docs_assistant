@@ -1,24 +1,31 @@
 
 import os
 import requests
+import streamlit as st
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
+# =================================
+# LOAD SERPAPI KEY
+# =================================
 
-# ==========================================
-# CONFIGURATION
-# ==========================================
+def get_secret(key):
+    try:
+        return st.secrets.get(key) or os.getenv(key)
+    except Exception:
+        return os.getenv(key)
+
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 
-SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY")
+SERPAPI_API_KEY = get_secret("SERPAPI_API_KEY")
 
 
-# ==========================================
-# 1. SEARCH GOOGLE IMAGES
-# ==========================================
+# =================================
+# IMAGE SEARCH FUNCTION
+# =================================
 
 def search_images(query, num_images=3):
 
@@ -26,7 +33,7 @@ def search_images(query, num_images=3):
         return []
 
     if not SERPAPI_API_KEY:
-        print("SERPAPI_API_KEY is missing in .env")
+        print("SERPAPI_API_KEY is missing.")
         return []
 
     params = {
@@ -108,7 +115,7 @@ def search_images(query, num_images=3):
 
     except ValueError:
 
-        print("Invalid JSON response from image search API.")
+        print("Invalid JSON response.")
         return []
 
     except Exception as error:
@@ -117,34 +124,21 @@ def search_images(query, num_images=3):
         return []
 
 
-# ==========================================
-# 2. TEST IMAGE SEARCH
-# ==========================================
+# =================================
+# TEST IMAGE SEARCH
+# =================================
 
 if __name__ == "__main__":
 
-    query = "Convolutional Neural Network architecture"
+    query = input("Enter image search query: ")
 
     images = search_images(
         query,
         num_images=3
     )
 
-    if not images:
+    for image in images:
 
-        print("No images found.")
-
-    else:
-
-        for index, image in enumerate(
-            images,
-            start=1
-        ):
-
-            print(f"\nImage {index}")
-
-            print("Title:", image["title"])
-
-            print("Image URL:", image["image_url"])
-
-            print("Source:", image["source_url"])
+        print("\nTitle:", image["title"])
+        print("Image URL:", image["image_url"])
+        print("Source:", image["source_url"])
