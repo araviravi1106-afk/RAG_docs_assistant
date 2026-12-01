@@ -23,3 +23,8 @@ jq
 
 
 requests
+fastapi
+uvicorn
+python-multipart
+requests
+pydantic

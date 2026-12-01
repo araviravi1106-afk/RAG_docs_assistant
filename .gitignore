@@ -4,3 +4,4 @@ __pycache__/
 chroma_db/
 uploads/
 .streamlit/secrets.toml
+venv311
