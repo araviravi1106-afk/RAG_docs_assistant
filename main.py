@@ -1,6 +1,5 @@
 
-import os
-import shutil
+import logging
 import uuid
 
 from pathlib import Path
@@ -18,6 +17,15 @@ from pydantic import BaseModel
 # Import existing RAG functions
 from ingestion import ingest_document
 from llm import generate_answer
+
+
+# ==========================================
+# LOGGING CONFIGURATION
+# ==========================================
+
+logging.basicConfig(level=logging.INFO)
+
+logger = logging.getLogger("uvicorn.error")
 
 
 # ==========================================
@@ -100,38 +108,59 @@ def upload_document(
     access_mode: str = Form("private")
 ):
 
-    # Check file extension
-    extension = Path(file.filename or "").suffix.lower()
-
-    if extension not in ALLOWED_EXTENSIONS:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported file format"
-        )
-
-    # Validate access mode
-    access_mode = access_mode.lower()
-
-    if access_mode not in ["public", "private"]:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Access mode must be public or private"
-        )
-
-    # Generate unique filename
-    safe_filename = Path(file.filename).name
-
-    unique_filename = (
-        f"{uuid.uuid4().hex}_{safe_filename}"
-    )
-
-    file_path = UPLOAD_FOLDER / unique_filename
+    file_path = None
 
     try:
 
-        # Save uploaded document with size limit
+        # Log upload request
+        logger.info("UPLOAD REQUEST RECEIVED")
+
+        # ----------------------------------
+        # VALIDATE FILE
+        # ----------------------------------
+
+        original_filename = file.filename or "uploaded_file"
+
+        extension = Path(original_filename).suffix.lower()
+
+        if extension not in ALLOWED_EXTENSIONS:
+
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported file format"
+            )
+
+        # ----------------------------------
+        # VALIDATE ACCESS MODE
+        # ----------------------------------
+
+        access_mode = access_mode.lower()
+
+        if access_mode not in ["public", "private"]:
+
+            raise HTTPException(
+                status_code=400,
+                detail="Access mode must be public or private"
+            )
+
+        # ----------------------------------
+        # GENERATE UNIQUE FILENAME
+        # ----------------------------------
+
+        safe_filename = Path(original_filename).name
+
+        unique_filename = (
+            f"{uuid.uuid4().hex}_{safe_filename}"
+        )
+
+        file_path = UPLOAD_FOLDER / unique_filename
+
+        # ----------------------------------
+        # SAVE UPLOADED DOCUMENT
+        # ----------------------------------
+
+        logger.info("Saving uploaded document...")
+
         total_size = 0
 
         with open(file_path, "wb") as buffer:
@@ -161,27 +190,61 @@ def upload_document(
                 detail="Uploaded file is empty"
             )
 
-        # Process document using existing ingestion.py
+        logger.info(
+            f"File saved successfully: {safe_filename}"
+        )
+
+        logger.info(
+            f"File size: {total_size} bytes"
+        )
+
+        # ----------------------------------
+        # DOCUMENT INGESTION
+        # ----------------------------------
+
+        logger.info("Starting document ingestion...")
+
         ingest_document(
             str(file_path),
             access_mode=access_mode
         )
 
+        logger.info("Document ingestion completed successfully!")
+
+        # ----------------------------------
+        # SUCCESS RESPONSE
+        # ----------------------------------
+
         return {
             "status": "success",
             "message": "Document uploaded and processed successfully",
             "filename": safe_filename,
-            "access_mode": access_mode
+            "access_mode": access_mode,
+            "file_size": total_size
         }
 
     except HTTPException:
+
+        # Remove incomplete or failed upload
+        if file_path and file_path.exists():
+
+            file_path.unlink()
+
         raise
 
-    except Exception as error:
+    except Exception:
+
+        # Print complete error in Render logs
+        logger.exception("DOCUMENT INGESTION FAILED")
+
+        # Remove failed upload
+        if file_path and file_path.exists():
+
+            file_path.unlink()
 
         raise HTTPException(
             status_code=500,
-            detail=f"Document processing failed: {str(error)}"
+            detail="Document processing failed. Check backend logs."
         )
 
     finally:
@@ -196,7 +259,12 @@ def upload_document(
 @app.post("/chat")
 def chat(request: ChatRequest):
 
-    # Validate question
+    logger.info("CHAT REQUEST RECEIVED")
+
+    # ----------------------------------
+    # VALIDATE QUESTION
+    # ----------------------------------
+
     question = request.question.strip()
 
     if not question:
@@ -208,8 +276,12 @@ def chat(request: ChatRequest):
 
     try:
 
+        logger.info("Generating RAG answer...")
+
         # Call existing RAG pipeline
         result = generate_answer(question)
+
+        logger.info("Answer generated successfully!")
 
         return {
             "status": "success",
@@ -219,11 +291,13 @@ def chat(request: ChatRequest):
             "images": result["images"]
         }
 
-    except Exception as error:
+    except Exception:
+
+        logger.exception("ANSWER GENERATION FAILED")
 
         raise HTTPException(
             status_code=500,
-            detail=f"Answer generation failed: {str(error)}"
+            detail="Answer generation failed. Check backend logs."
         )
 
 
