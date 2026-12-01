@@ -1,7 +1,22 @@
 
+import os
 import requests
+import streamlit as st
 
-API_URL = "https://rag-docs-assistant-plfx.onrender.com"
+
+# ==================================
+# API CONFIGURATION
+# ==================================
+
+API_URL = (
+    st.secrets.get(
+        "API_URL",
+        os.getenv(
+            "API_URL",
+            "http://127.0.0.1:8000"
+        )
+    )
+).rstrip("/")
 
 
 # ==================================
@@ -13,14 +28,17 @@ def check_api_connection():
     try:
         response = requests.get(
             f"{API_URL}/health",
-            timeout=5
+            timeout=(15, 30)
         )
 
         response.raise_for_status()
 
         return True
 
-    except requests.RequestException:
+    except requests.RequestException as e:
+
+        print(f"API Connection Error: {e}")
+
         return False
 
 
@@ -42,16 +60,24 @@ def upload_document_api(uploaded_file, access_mode="private"):
         "access_mode": access_mode
     }
 
-    response = requests.post(
-        f"{API_URL}/upload",
-        files=files,
-        data=data,
-        timeout=180
-    )
+    try:
 
-    response.raise_for_status()
+        response = requests.post(
+            f"{API_URL}/upload",
+            files=files,
+            data=data,
+            timeout=(30, 600)
+        )
 
-    return response.json()
+        response.raise_for_status()
+
+        return response.json()
+
+    except requests.RequestException as e:
+
+        raise RuntimeError(
+            f"Document upload failed: {str(e)}"
+        ) from e
 
 
 # ==================================
@@ -60,14 +86,22 @@ def upload_document_api(uploaded_file, access_mode="private"):
 
 def ask_question_api(question):
 
-    response = requests.post(
-        f"{API_URL}/chat",
-        json={
-            "question": question
-        },
-        timeout=180
-    )
+    try:
 
-    response.raise_for_status()
+        response = requests.post(
+            f"{API_URL}/chat",
+            json={
+                "question": question
+            },
+            timeout=(30, 600)
+        )
 
-    return response.json()
+        response.raise_for_status()
+
+        return response.json()
+
+    except requests.RequestException as e:
+
+        raise RuntimeError(
+            f"Chat request failed: {str(e)}"
+        ) from e
