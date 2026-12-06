@@ -1,6 +1,7 @@
 
 import logging
 import uuid
+import shutil
 
 from pathlib import Path
 
@@ -14,7 +15,10 @@ from fastapi import (
 
 from pydantic import BaseModel
 
-# Import existing RAG functions
+# ==========================================
+# IMPORT RAG FUNCTIONS
+# ==========================================
+
 from ingestion import ingest_document
 from llm import generate_answer
 
@@ -23,7 +27,10 @@ from llm import generate_answer
 # LOGGING CONFIGURATION
 # ==========================================
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -67,7 +74,6 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 # ==========================================
 
 class ChatRequest(BaseModel):
-
     question: str
 
 
@@ -86,7 +92,7 @@ def home():
 
 
 # ==========================================
-# HEALTH CHECK API
+# HEALTH CHECK
 # ==========================================
 
 @app.get("/health")
@@ -96,6 +102,58 @@ def health_check():
         "status": "healthy",
         "message": "RAG API is running successfully"
     }
+
+
+# ==========================================
+# TEMPORARY UPLOAD DIAGNOSTIC ENDPOINT
+# ==========================================
+
+@app.post("/test-upload")
+async def test_upload(file: UploadFile = File(...)):
+
+    logger.info("TEST UPLOAD REQUEST RECEIVED")
+
+    try:
+
+        content = await file.read()
+
+        logger.info(
+            f"TEST FILE RECEIVED: {file.filename}"
+        )
+
+        logger.info(
+            f"TEST FILE SIZE: {len(content)} bytes"
+        )
+
+        if not content:
+
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty"
+            )
+
+        return {
+            "status": "success",
+            "filename": file.filename,
+            "size": len(content),
+            "message": "Basic file upload is working"
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+
+        logger.exception("TEST UPLOAD FAILED")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Test upload failed"
+        )
+
+    finally:
+
+        await file.close()
 
 
 # ==========================================
@@ -112,16 +170,17 @@ def upload_document(
 
     try:
 
-        # Log upload request
-        logger.info("UPLOAD REQUEST RECEIVED")
+        logger.info("========== UPLOAD REQUEST RECEIVED ==========")
 
-        # ----------------------------------
-        # VALIDATE FILE
-        # ----------------------------------
+        # --------------------------------------
+        # VALIDATE FILENAME
+        # --------------------------------------
 
         original_filename = file.filename or "uploaded_file"
 
-        extension = Path(original_filename).suffix.lower()
+        safe_filename = Path(original_filename).name
+
+        extension = Path(safe_filename).suffix.lower()
 
         if extension not in ALLOWED_EXTENSIONS:
 
@@ -130,9 +189,9 @@ def upload_document(
                 detail="Unsupported file format"
             )
 
-        # ----------------------------------
+        # --------------------------------------
         # VALIDATE ACCESS MODE
-        # ----------------------------------
+        # --------------------------------------
 
         access_mode = access_mode.lower()
 
@@ -143,11 +202,9 @@ def upload_document(
                 detail="Access mode must be public or private"
             )
 
-        # ----------------------------------
-        # GENERATE UNIQUE FILENAME
-        # ----------------------------------
-
-        safe_filename = Path(original_filename).name
+        # --------------------------------------
+        # GENERATE UNIQUE FILE NAME
+        # --------------------------------------
 
         unique_filename = (
             f"{uuid.uuid4().hex}_{safe_filename}"
@@ -155,9 +212,9 @@ def upload_document(
 
         file_path = UPLOAD_FOLDER / unique_filename
 
-        # ----------------------------------
-        # SAVE UPLOADED DOCUMENT
-        # ----------------------------------
+        # --------------------------------------
+        # SAVE FILE IN CHUNKS
+        # --------------------------------------
 
         logger.info("Saving uploaded document...")
 
@@ -198,22 +255,28 @@ def upload_document(
             f"File size: {total_size} bytes"
         )
 
-        # ----------------------------------
+        # --------------------------------------
         # DOCUMENT INGESTION
-        # ----------------------------------
+        # --------------------------------------
 
         logger.info("Starting document ingestion...")
+
+        logger.info(
+            "Calling ingest_document()"
+        )
 
         ingest_document(
             str(file_path),
             access_mode=access_mode
         )
 
-        logger.info("Document ingestion completed successfully!")
+        logger.info(
+            "Document ingestion completed successfully!"
+        )
 
-        # ----------------------------------
+        # --------------------------------------
         # SUCCESS RESPONSE
-        # ----------------------------------
+        # --------------------------------------
 
         return {
             "status": "success",
@@ -225,7 +288,10 @@ def upload_document(
 
     except HTTPException:
 
-        # Remove incomplete or failed upload
+        logger.warning(
+            "UPLOAD REQUEST REJECTED"
+        )
+
         if file_path and file_path.exists():
 
             file_path.unlink()
@@ -234,10 +300,10 @@ def upload_document(
 
     except Exception:
 
-        # Print complete error in Render logs
-        logger.exception("DOCUMENT INGESTION FAILED")
+        logger.exception(
+            "DOCUMENT INGESTION FAILED"
+        )
 
-        # Remove failed upload
         if file_path and file_path.exists():
 
             file_path.unlink()
@@ -261,10 +327,6 @@ def chat(request: ChatRequest):
 
     logger.info("CHAT REQUEST RECEIVED")
 
-    # ----------------------------------
-    # VALIDATE QUESTION
-    # ----------------------------------
-
     question = request.question.strip()
 
     if not question:
@@ -278,7 +340,6 @@ def chat(request: ChatRequest):
 
         logger.info("Generating RAG answer...")
 
-        # Call existing RAG pipeline
         result = generate_answer(question)
 
         logger.info("Answer generated successfully!")
@@ -293,7 +354,9 @@ def chat(request: ChatRequest):
 
     except Exception:
 
-        logger.exception("ANSWER GENERATION FAILED")
+        logger.exception(
+            "ANSWER GENERATION FAILED"
+        )
 
         raise HTTPException(
             status_code=500,
