@@ -1,19 +1,22 @@
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 import logging
 import uuid
-import shutil
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import (
     FastAPI,
     UploadFile,
     File,
-    Form,
     HTTPException
 )
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ==========================================
 # IMPORT RAG FUNCTIONS
@@ -41,8 +44,8 @@ logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(
     title="Advanced RAG Document Assistant",
-    description="API for document upload and RAG-based question answering",
-    version="1.0.0"
+    description="Agentic RAG Document Assistant API",
+    version="2.0.0"
 )
 
 
@@ -74,7 +77,14 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 # ==========================================
 
 class ChatRequest(BaseModel):
+
     question: str
+
+    mode: Literal["smart", "documents_only"] = "smart"
+
+    chat_history: list[dict[str, str]] = Field(
+        default_factory=list
+    )
 
 
 # ==========================================
@@ -162,8 +172,7 @@ async def test_upload(file: UploadFile = File(...)):
 
 @app.post("/upload")
 def upload_document(
-    file: UploadFile = File(...),
-    access_mode: str = Form("private")
+    file: UploadFile = File(...)
 ):
 
     file_path = None
@@ -171,10 +180,6 @@ def upload_document(
     try:
 
         logger.info("========== UPLOAD REQUEST RECEIVED ==========")
-
-        # --------------------------------------
-        # VALIDATE FILENAME
-        # --------------------------------------
 
         original_filename = file.filename or "uploaded_file"
 
@@ -189,32 +194,11 @@ def upload_document(
                 detail="Unsupported file format"
             )
 
-        # --------------------------------------
-        # VALIDATE ACCESS MODE
-        # --------------------------------------
-
-        access_mode = access_mode.lower()
-
-        if access_mode not in ["public", "private"]:
-
-            raise HTTPException(
-                status_code=400,
-                detail="Access mode must be public or private"
-            )
-
-        # --------------------------------------
-        # GENERATE UNIQUE FILE NAME
-        # --------------------------------------
-
         unique_filename = (
             f"{uuid.uuid4().hex}_{safe_filename}"
         )
 
         file_path = UPLOAD_FOLDER / unique_filename
-
-        # --------------------------------------
-        # SAVE FILE IN CHUNKS
-        # --------------------------------------
 
         logger.info("Saving uploaded document...")
 
@@ -255,57 +239,41 @@ def upload_document(
             f"File size: {total_size} bytes"
         )
 
-        # --------------------------------------
+        # ======================================
         # DOCUMENT INGESTION
-        # --------------------------------------
+        # ======================================
 
         logger.info("Starting document ingestion...")
 
-        logger.info(
-            "Calling ingest_document()"
-        )
-
         ingest_document(
-            str(file_path),
-            access_mode=access_mode
+            str(file_path)
         )
 
         logger.info(
             "Document ingestion completed successfully!"
         )
 
-        # --------------------------------------
-        # SUCCESS RESPONSE
-        # --------------------------------------
-
         return {
             "status": "success",
             "message": "Document uploaded and processed successfully",
             "filename": safe_filename,
-            "access_mode": access_mode,
             "file_size": total_size
         }
 
     except HTTPException:
 
-        logger.warning(
-            "UPLOAD REQUEST REJECTED"
-        )
+        logger.warning("UPLOAD REQUEST REJECTED")
 
         if file_path and file_path.exists():
-
             file_path.unlink()
 
         raise
 
     except Exception:
 
-        logger.exception(
-            "DOCUMENT INGESTION FAILED"
-        )
+        logger.exception("DOCUMENT INGESTION FAILED")
 
         if file_path and file_path.exists():
-
             file_path.unlink()
 
         raise HTTPException(
@@ -319,7 +287,7 @@ def upload_document(
 
 
 # ==========================================
-# CHAT API
+# AGENTIC RAG CHAT API
 # ==========================================
 
 @app.post("/chat")
@@ -338,18 +306,35 @@ def chat(request: ChatRequest):
 
     try:
 
-        logger.info("Generating RAG answer...")
+        logger.info(
+            f"Selected mode: {request.mode}"
+        )
 
-        result = generate_answer(question)
+        logger.info(
+            f"Conversation history messages: {len(request.chat_history)}"
+        )
 
-        logger.info("Answer generated successfully!")
+        logger.info(
+            "Starting LangGraph workflow..."
+        )
+
+        result = generate_answer(
+            question=question,
+            mode=request.mode,
+            chat_history=request.chat_history
+        )
+
+        logger.info(
+            "LangGraph workflow completed successfully!"
+        )
 
         return {
             "status": "success",
             "question": question,
-            "answer": result["answer"],
-            "sources": result["sources"],
-            "images": result["images"]
+            "mode": request.mode,
+            "answer": result.get("answer", ""),
+            "sources": result.get("sources", []),
+            "images": result.get("images", [])
         }
 
     except Exception:
@@ -373,14 +358,27 @@ def application_info():
 
     return {
         "application": "Advanced RAG Document Assistant",
-        "version": "1.0.0",
+        "version": "2.0.0",
+        "architecture": "LangGraph Agentic RAG",
+
         "features": [
             "Document Upload",
             "Semantic Search",
             "BM25 Keyword Search",
             "Reciprocal Rank Fusion",
+            "Query Rewriting",
+            "Document Relevance Grading",
+            "Smart Assistant Mode",
+            "Documents Only Mode",
+            "Conversation Memory",
             "Groq LLM Integration",
-            "Image Search"
+            "SerpAPI Image Search"
         ],
+
+        "supported_modes": [
+            "smart",
+            "documents_only"
+        ],
+
         "supported_formats": list(ALLOWED_EXTENSIONS)
     }

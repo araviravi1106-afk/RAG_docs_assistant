@@ -1,30 +1,49 @@
 
+# ==========================================
+# FRONTEND
+# ==========================================
 streamlit
+
+# ==========================================
+# BACKEND
+# ==========================================
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+
+# ==========================================
+# ENVIRONMENT AND HTTP
+# ==========================================
 python-dotenv
+requests
+
+# ==========================================
+# LANGCHAIN AND LANGGRAPH
+# ==========================================
 langchain
 langchain-core
-langchain-community
-langchain-text-splitters
-langchain-huggingface
-langchain-chroma
 langchain-openai
-sentence-transformers
+langchain-community
+langgraph
+langchain-chroma
+
+# ==========================================
+# VECTOR DATABASE AND RETRIEVAL
+# ==========================================
 chromadb
+sentence-transformers
+rank-bm25
 
-rank_bm25
-
-
+# ==========================================
+# DOCUMENT PROCESSING
+# ==========================================
 pypdf
-docx2txt
+python-docx
 pandas
 openpyxl
-unstructured
-jq
 
-
-requests
-fastapi
-uvicorn
-python-multipart
-requests
-pydantic
+# ==========================================
+# IMAGE PROCESSING
+# ==========================================
+Pillow

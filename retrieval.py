@@ -62,9 +62,6 @@ def get_all_documents(vector_db):
 
         metadata = metadata or {}
 
-        # Missing access mode defaults to Private.
-        metadata.setdefault("access_mode", "private")
-
         document = Document(
             page_content=content,
             metadata=metadata
@@ -87,10 +84,7 @@ def get_document_key(document):
         default=str
     )
 
-    return (
-        document.page_content
-        + metadata
-    )
+    return document.page_content + metadata
 
 
 # ==========================================
@@ -119,11 +113,8 @@ def keyword_search(
         return []
 
     tokenized_corpus = [
-
         tokenize_text(doc.page_content)
-
         for doc in documents
-
     ]
 
     tokenized_query = tokenize_text(query)
@@ -133,18 +124,12 @@ def keyword_search(
 
     bm25 = BM25Okapi(tokenized_corpus)
 
-    scores = bm25.get_scores(
-        tokenized_query
-    )
+    scores = bm25.get_scores(tokenized_query)
 
     ranked_results = sorted(
-
         zip(documents, scores),
-
         key=lambda item: item[1],
-
         reverse=True
-
     )
 
     results = []
@@ -152,7 +137,6 @@ def keyword_search(
     for document, score in ranked_results:
 
         if score > 0:
-
             results.append(document)
 
         if len(results) >= k:
@@ -166,32 +150,21 @@ def keyword_search(
 # ==========================================
 
 def reciprocal_rank_fusion(
-
     semantic_results,
-
     keyword_results,
-
     k=3
-
 ):
 
     fused_scores = {}
-
     document_map = {}
 
     rrf_constant = 60
 
-
-    # --------------------------------------
     # Semantic Search Ranking
-    # --------------------------------------
 
     for rank, document in enumerate(
-
         semantic_results,
-
         start=1
-
     ):
 
         key = get_document_key(document)
@@ -203,17 +176,11 @@ def reciprocal_rank_fusion(
 
         document_map[key] = document
 
-
-    # --------------------------------------
     # Keyword Search Ranking
-    # --------------------------------------
 
     for rank, document in enumerate(
-
         keyword_results,
-
         start=1
-
     ):
 
         key = get_document_key(document)
@@ -225,19 +192,12 @@ def reciprocal_rank_fusion(
 
         document_map[key] = document
 
-
-    # --------------------------------------
-    # Sort Combined Results
-    # --------------------------------------
+    # Combine Results
 
     ranked_keys = sorted(
-
         fused_scores,
-
         key=lambda key: fused_scores[key],
-
         reverse=True
-
     )
 
     final_results = []
@@ -245,11 +205,8 @@ def reciprocal_rank_fusion(
     for key in ranked_keys[:k]:
 
         final_results.append((
-
             document_map[key],
-
             fused_scores[key]
-
         ))
 
     return final_results
@@ -260,11 +217,8 @@ def reciprocal_rank_fusion(
 # ==========================================
 
 def hybrid_search(
-
     query,
-
     k=3
-
 ):
 
     vector_db = get_vector_db()
@@ -276,47 +230,27 @@ def hybrid_search(
     if not all_documents:
         return []
 
-
-    # --------------------------------------
     # Semantic Search
-    # --------------------------------------
 
     semantic_results = vector_db.similarity_search(
-
         query=query,
-
         k=min(k, len(all_documents))
-
     )
 
-
-    # --------------------------------------
     # Keyword Search
-    # --------------------------------------
 
     keyword_results = keyword_search(
-
         query=query,
-
         documents=all_documents,
-
         k=k
-
     )
 
-
-    # --------------------------------------
-    # Combine Using RRF
-    # --------------------------------------
+    # Reciprocal Rank Fusion
 
     final_results = reciprocal_rank_fusion(
-
         semantic_results=semantic_results,
-
         keyword_results=keyword_results,
-
         k=k
-
     )
 
     return final_results
@@ -327,19 +261,13 @@ def hybrid_search(
 # ==========================================
 
 def retrieve_documents(
-
     query,
-
     k=3
-
 ):
 
     results = hybrid_search(
-
         query=query,
-
         k=k
-
     )
 
     retrieved_documents = []
@@ -347,11 +275,6 @@ def retrieve_documents(
     for document, score in results:
 
         metadata = document.metadata or {}
-
-        access_mode = metadata.get(
-            "access_mode",
-            "private"
-        )
 
         retrieved_documents.append({
 
@@ -361,9 +284,7 @@ def retrieve_documents(
 
             "metadata": metadata,
 
-            "hybrid_score": score,
-
-            "access_mode": access_mode
+            "hybrid_score": score
 
         })
 
@@ -381,11 +302,8 @@ if __name__ == "__main__":
     )
 
     results = retrieve_documents(
-
         query=query,
-
         k=3
-
     )
 
     print("\n========== SEARCH RESULTS ==========\n")
@@ -395,11 +313,8 @@ if __name__ == "__main__":
         print("No relevant documents found.")
 
     for index, result in enumerate(
-
         results,
-
         start=1
-
     ):
 
         print(f"\nRESULT {index}")
@@ -412,11 +327,6 @@ if __name__ == "__main__":
                 "source",
                 "Unknown"
             )
-        )
-
-        print(
-            "Access Mode:",
-            result["access_mode"]
         )
 
         print(

@@ -21,14 +21,15 @@ from langchain_chroma import Chroma
 # ==========================================
 
 DB_PATH = "chroma_db"
-
 COLLECTION_NAME = "rag_documents"
 
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 CHUNK_SIZE = 500
-
 CHUNK_OVERLAP = 100
+
+# All uploaded documents use private metadata internally.
+DEFAULT_ACCESS_MODE = "private"
 
 
 # ==========================================
@@ -57,38 +58,27 @@ def generate_file_hash(file_path):
 
 def load_document(file_path):
 
-    extension = os.path.splitext(
-        file_path
-    )[1].lower()
+    extension = os.path.splitext(file_path)[1].lower()
 
     if extension == ".txt":
-
-        loader = TextLoader(
-            file_path,
-            encoding="utf-8"
-        )
+        loader = TextLoader(file_path, encoding="utf-8")
 
     elif extension == ".pdf":
-
         loader = PyPDFLoader(file_path)
 
     elif extension == ".docx":
-
         loader = Docx2txtLoader(file_path)
 
     elif extension == ".csv":
-
         loader = CSVLoader(file_path)
 
     elif extension == ".xlsx":
-
         loader = UnstructuredExcelLoader(
             file_path,
             mode="elements"
         )
 
     elif extension == ".json":
-
         loader = JSONLoader(
             file_path,
             jq_schema=".",
@@ -96,7 +86,6 @@ def load_document(file_path):
         )
 
     else:
-
         raise ValueError(
             f"Unsupported file format: {extension}"
         )
@@ -104,22 +93,15 @@ def load_document(file_path):
     documents = loader.load()
 
     if not documents:
-
         raise ValueError(
             "No readable content found in document."
         )
 
-    # Add metadata to every document
     for document in documents:
 
-        document.metadata["source"] = os.path.basename(
-            file_path
-        )
+        document.metadata["source"] = os.path.basename(file_path)
 
-        document.metadata["file_type"] = extension.replace(
-            ".",
-            ""
-        )
+        document.metadata["file_type"] = extension.replace(".", "")
 
     return documents
 
@@ -131,20 +113,12 @@ def load_document(file_path):
 def split_document(documents):
 
     text_splitter = RecursiveCharacterTextSplitter(
-
         chunk_size=CHUNK_SIZE,
-
         chunk_overlap=CHUNK_OVERLAP,
-
         length_function=len
-
     )
 
-    chunks = text_splitter.split_documents(
-        documents
-    )
-
-    return chunks
+    return text_splitter.split_documents(documents)
 
 
 # ==========================================
@@ -153,13 +127,9 @@ def split_document(documents):
 
 def get_embedding_model():
 
-    embeddings = HuggingFaceEmbeddings(
-
+    return HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL
-
     )
-
-    return embeddings
 
 
 # ==========================================
@@ -171,13 +141,9 @@ def get_vector_db():
     embeddings = get_embedding_model()
 
     vector_db = Chroma(
-
         collection_name=COLLECTION_NAME,
-
         embedding_function=embeddings,
-
         persist_directory=DB_PATH
-
     )
 
     return vector_db
@@ -193,32 +159,20 @@ def generate_chunk_ids(chunks, file_hash):
 
     for index, chunk in enumerate(chunks):
 
-        source = chunk.metadata.get(
-            "source",
-            "unknown"
-        )
-
-        page = chunk.metadata.get(
-            "page",
-            0
-        )
-
+        source = chunk.metadata.get("source", "unknown")
+        page = chunk.metadata.get("page", 0)
         content = chunk.page_content
 
         unique_string = (
-
             f"{source}_"
             f"{file_hash}_"
             f"{page}_"
             f"{index}_"
             f"{content}"
-
         )
 
         chunk_hash = hashlib.sha256(
-
             unique_string.encode("utf-8")
-
         ).hexdigest()
 
         chunk_ids.append(chunk_hash)
@@ -233,29 +187,19 @@ def generate_chunk_ids(chunks, file_hash):
 def delete_existing_document(vector_db, file_name):
 
     existing_data = vector_db.get(
-
         where={
             "source": file_name
         },
-
         include=["metadatas"]
-
     )
 
-    existing_ids = existing_data.get(
-        "ids",
-        []
-    )
+    existing_ids = existing_data.get("ids", [])
 
     if existing_ids:
 
-        vector_db.delete(
-            ids=existing_ids
-        )
+        vector_db.delete(ids=existing_ids)
 
-        print(
-            f"Deleted {len(existing_ids)} old chunks."
-        )
+        print(f"Deleted {len(existing_ids)} old chunks.")
 
 
 # ==========================================
@@ -265,38 +209,27 @@ def delete_existing_document(vector_db, file_name):
 def store_embeddings(chunks, file_hash):
 
     if not chunks:
-
         raise ValueError(
             "No chunks available for embedding."
         )
 
     vector_db = get_vector_db()
 
-    # Get source filename
-    file_name = chunks[0].metadata.get(
-        "source",
-        "unknown"
-    )
+    file_name = chunks[0].metadata.get("source", "unknown")
 
-    # Remove previous version of this file
     delete_existing_document(
         vector_db,
         file_name
     )
 
-    # Generate unique chunk IDs
     chunk_ids = generate_chunk_ids(
         chunks,
         file_hash
     )
 
-    # Store chunks and embeddings
     vector_db.add_documents(
-
         documents=chunks,
-
         ids=chunk_ids
-
     )
 
     return vector_db
@@ -306,79 +239,51 @@ def store_embeddings(chunks, file_hash):
 # 10. MAIN INGESTION FUNCTION
 # ==========================================
 
-def ingest_document(file_path, access_mode="private"):
+def ingest_document(file_path):
 
     if not os.path.exists(file_path):
-
         raise FileNotFoundError(
             f"File not found: {file_path}"
-        )
-
-    access_mode = access_mode.lower().strip()
-
-    if access_mode not in ["public", "private"]:
-
-        raise ValueError(
-            "Access mode must be public or private."
         )
 
     print("\n================================")
     print("DOCUMENT INGESTION STARTED")
     print("================================")
 
-    file_name = os.path.basename(
-        file_path
-    )
+    file_name = os.path.basename(file_path)
 
     print("File:", file_name)
 
-    print("Access mode:", access_mode)
+    file_hash = generate_file_hash(file_path)
 
-    # Generate file hash
-    file_hash = generate_file_hash(
-        file_path
-    )
+    documents = load_document(file_path)
 
-    # Load document
-    documents = load_document(
-        file_path
-    )
+    print("Loaded pages/documents:", len(documents))
 
-    print(
-        "Loaded pages/documents:",
-        len(documents)
-    )
-
-    # Split into chunks
-    chunks = split_document(
-        documents
-    )
+    chunks = split_document(documents)
 
     if not chunks:
-
         raise ValueError(
             "Document splitting produced no chunks."
         )
 
-    print(
-        "Total chunks:",
-        len(chunks)
-    )
+    print("Total chunks:", len(chunks))
 
-    # Add metadata to every chunk
     for chunk in chunks:
 
         chunk.metadata["source"] = file_name
 
-        chunk.metadata["file_type"] = os.path.splitext(
-            file_name
-        )[1].replace(".", "").lower()
+        chunk.metadata["file_type"] = (
+            os.path.splitext(file_name)[1]
+            .replace(".", "")
+            .lower()
+        )
 
         chunk.metadata["file_hash"] = file_hash
 
-        chunk.metadata["access_mode"] = access_mode
+        # Internal metadata only; no user-facing access selection.
+        chunk.metadata["access_mode"] = DEFAULT_ACCESS_MODE
 
-    # Store in ChromaDB
     vector_db = store_embeddings(
         chunks,
         file_hash
@@ -389,9 +294,6 @@ def ingest_document(file_path, access_mode="private"):
     print("================================")
 
     print("File:", file_name)
-
-    print("Access mode:", access_mode)
-
     print("Total chunks stored:", len(chunks))
 
     return vector_db
@@ -405,10 +307,4 @@ if __name__ == "__main__":
 
     file_path = "uploads/sample.txt"
 
-    ingest_document(
-
-        file_path=file_path,
-
-        access_mode="private"
-
-    )
+    ingest_document(file_path)

@@ -1,7 +1,14 @@
-.venv/
-__pycache__/
+
 .env
+.streamlit/secrets.toml
+
 chroma_db/
 uploads/
-.streamlit/secrets.toml
+
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+.DS_Store
 venv311

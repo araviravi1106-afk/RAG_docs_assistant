@@ -1,3 +1,4 @@
+
 import io
 import os
 import streamlit as st
@@ -14,7 +15,7 @@ from api_client import (
 # ============================================================
 
 st.set_page_config(
-    page_title="RAG Document Assistant",
+    page_title="Agentic RAG Document Assistant",
     page_icon="📚",
     layout="wide",
 )
@@ -25,7 +26,20 @@ st.set_page_config(
 # ============================================================
 
 SAMPLE_FILE_NAME = "Top_Movies_Sample.txt"
-SUPPORTED_FORMATS = ["txt", "pdf", "docx", "csv", "xlsx", "json"]
+
+SUPPORTED_FORMATS = [
+    "txt",
+    "pdf",
+    "docx",
+    "csv",
+    "xlsx",
+    "json"
+]
+
+
+# ============================================================
+# 3. SAMPLE DOCUMENT
+# ============================================================
 
 SAMPLE_TEXT = r"""
 TOP MOVIES DATABASE - SAMPLE DOCUMENT
@@ -118,7 +132,7 @@ END OF TOP MOVIES DATABASE
 
 
 # ============================================================
-# 3. SESSION STATE
+# 4. SESSION STATE
 # ============================================================
 
 DEFAULT_STATE = {
@@ -127,419 +141,823 @@ DEFAULT_STATE = {
     "sample_loaded": False,
     "user_documents_loaded": False,
     "previous_testing_mode": None,
+    "previous_assistant_mode": None,
 }
 
 for state_key, default_value in DEFAULT_STATE.items():
+
     if state_key not in st.session_state:
+
         st.session_state[state_key] = default_value
 
 
 # ============================================================
-# 4. API CONNECTION CHECK
+# 5. API CONNECTION CHECK
 # ============================================================
 
 try:
+
     api_is_online = check_api_connection()
+
 except Exception:
+
     api_is_online = False
 
+
 if not api_is_online:
+
     st.error(
-        "FastAPI backend is not reachable. Start it in another terminal "
-        "using: uvicorn main:app --reload"
+        "FastAPI backend is not reachable. "
+        "Start it in another terminal using: "
+        "uvicorn main:app --reload"
     )
+
     st.stop()
 
 
 # ============================================================
-# 5. HELPER FUNCTIONS
+# 6. HELPER FUNCTIONS
 # ============================================================
 
 def display_sources(sources):
-    """Display retrieved document chunks returned by the FastAPI backend."""
+    """
+    Display retrieved document chunks returned
+    by the FastAPI backend.
+    """
 
     if not sources:
+
         st.caption("No source chunks were returned.")
+
         return
 
     with st.expander("📄 Retrieved Document Sources"):
+
         for index, source in enumerate(sources, start=1):
+
             metadata = source.get("metadata") or {}
 
             st.markdown(f"### Source {index}")
 
             source_name = os.path.basename(
-                str(metadata.get("source", "Unknown document"))
+                str(
+                    metadata.get(
+                        "source",
+                        "Unknown document"
+                    )
+                )
             )
+
             st.write("**Document:**", source_name)
 
-            access_mode = str(
-                metadata.get("access_mode", "private")
-            ).lower()
 
-            if access_mode == "public":
-                st.success("🌐 Public document")
-            else:
-                st.info("🔒 Private document")
+            score = source.get(
+                "hybrid_score",
+                0
+            )
 
-            score = source.get("hybrid_score", 0)
             try:
-                st.caption(f"Hybrid Score: {float(score):.5f}")
-            except (TypeError, ValueError):
-                st.caption(f"Hybrid Score: {score}")
 
-            st.write(source.get("content", ""))
+                st.caption(
+                    f"Hybrid Score: {float(score):.5f}"
+                )
+
+            except (TypeError, ValueError):
+
+                st.caption(
+                    f"Hybrid Score: {score}"
+                )
+
+            st.write(
+                source.get("content", "")
+            )
+
             st.divider()
 
 
+# ============================================================
+# DISPLAY IMAGE RESULTS
+# ============================================================
+
 def display_images(images):
-    """Display relevant image results returned by the backend."""
+    """
+    Display relevant image results returned by the backend.
+    """
 
     if not images:
+
         return
 
     st.subheader("🖼️ Relevant Web Images")
-    columns = st.columns(min(len(images), 3))
+
+    columns = st.columns(
+        min(len(images), 3)
+    )
 
     for index, image_data in enumerate(images):
+
         with columns[index % len(columns)]:
-            image_url = image_data.get("image_url")
+
+            image_url = image_data.get(
+                "image_url"
+            )
 
             if image_url:
+
                 try:
+
                     st.image(
                         image_url,
-                        caption=image_data.get("title", "Relevant image"),
-                        use_container_width=True,
+                        caption=image_data.get(
+                            "title",
+                            "Relevant image"
+                        ),
+                        use_container_width=True
                     )
+
                 except Exception:
-                    st.warning("Unable to display this image.")
 
-            source_url = image_data.get("source_url")
+                    st.warning(
+                        "Unable to display this image."
+                    )
+
+            source_url = image_data.get(
+                "source_url"
+            )
+
             if source_url:
-                st.markdown(f"[View original source]({source_url})")
 
+                st.markdown(
+                    f"[View original source]({source_url})"
+                )
+
+
+# ============================================================
+# LOAD SAMPLE DOCUMENT
+# ============================================================
 
 def load_sample_document():
-    """Send the built-in sample document to FastAPI for ingestion."""
+    """
+    Send the built-in sample document to FastAPI.
+    """
 
-    sample_file = io.BytesIO(SAMPLE_TEXT.strip().encode("utf-8"))
+    sample_file = io.BytesIO(
+        SAMPLE_TEXT.strip().encode("utf-8")
+    )
+
     sample_file.name = SAMPLE_FILE_NAME
+
     sample_file.type = "text/plain"
 
     response = upload_document_api(
-        uploaded_file=sample_file,
-        access_mode="public",
+        uploaded_file=sample_file
     )
 
     st.session_state.sample_loaded = True
-    st.session_state.processed_files[SAMPLE_FILE_NAME] = {
-        "access_mode": "public",
+
+    st.session_state.processed_files[
+        SAMPLE_FILE_NAME
+    ] = {
         "status": "Processed",
-        "mode": "sample",
+        "mode": "sample"
     }
 
     return response
 
 
-def process_user_documents(uploaded_files, access_modes):
-    """Send selected documents to the FastAPI upload endpoint."""
+# ============================================================
+# PROCESS USER DOCUMENTS
+# ============================================================
+
+def process_user_documents(uploaded_files):
 
     successful_files = []
     failed_files = []
 
     progress_bar = st.progress(0)
     status_text = st.empty()
+
     total_files = len(uploaded_files)
 
     for index, uploaded_file in enumerate(uploaded_files):
-        file_name = os.path.basename(uploaded_file.name)
-        access_mode = access_modes.get(index, "Private").lower()
 
-        status_text.write(f"Uploading and processing {file_name}...")
+        file_name = os.path.basename(uploaded_file.name)
+
+        status_text.write(
+            f"Uploading and processing {file_name}..."
+        )
 
         try:
-            response = upload_document_api(
-                uploaded_file=uploaded_file,
-                access_mode=access_mode,
+
+            upload_document_api(
+                uploaded_file=uploaded_file
             )
 
             successful_files.append(file_name)
+
             st.session_state.processed_files[file_name] = {
-                "access_mode": access_mode,
                 "status": "Processed",
-                "mode": "user",
+                "mode": "user"
             }
 
         except Exception as error:
+
             failed_files.append({
                 "file": file_name,
-                "error": str(error),
+                "error": str(error)
             })
 
-        progress_bar.progress((index + 1) / total_files)
+        progress_bar.progress(
+            (index + 1) / total_files
+        )
 
     status_text.empty()
     progress_bar.empty()
 
     if successful_files:
+
         st.session_state.user_documents_loaded = True
+
         st.success(
-            f"Successfully uploaded and processed "
-            f"{len(successful_files)} document(s) through FastAPI."
+            f"Successfully uploaded {len(successful_files)} document(s)."
         )
 
     if failed_files:
-        st.error(f"Failed to process {len(failed_files)} document(s).")
+
+        st.error(
+            f"Failed to process {len(failed_files)} document(s)."
+        )
+
         for item in failed_files:
-            st.write(f"**{item['file']}:** {item['error']}")
+
+            st.write(
+                f"**{item['file']}:** {item['error']}"
+            )
 
     if successful_files:
         st.rerun()
 
 
 # ============================================================
-# 6. APPLICATION HEADER AND MODE SELECTION
+# 7. APPLICATION HEADER
 # ============================================================
 
-st.title("📚 RAG Document Assistant")
-st.caption(
-    "Ask questions about a built-in sample document or your own files. "
-    "Streamlit communicates with the RAG backend through FastAPI."
+st.title(
+    "📚 Agentic RAG Document Assistant"
 )
 
-st.subheader("Choose Your Testing Mode")
+st.caption(
+    "An intelligent document assistant powered by "
+    "LangGraph, LangChain, Groq, ChromaDB, Hybrid Search "
+    "and SerpAPI."
+)
+
+
+# ============================================================
+# 8. DOCUMENT TESTING MODE
+# ============================================================
+
+st.subheader("Choose Your Document Source")
 
 testing_mode = st.radio(
-    "How would you like to test the assistant?",
+
+    "How would you like to provide documents?",
+
     options=[
+
         "🎬 Try Sample Movie Document",
-        "📁 Upload Your Own Documents",
+
+        "📁 Upload Your Own Documents"
+
     ],
+
     horizontal=True,
-    key="testing_mode",
+
+    key="testing_mode"
 )
 
-if st.session_state.previous_testing_mode != testing_mode:
+
+# Reset chat when document testing mode changes.
+
+if (
+    st.session_state.previous_testing_mode
+    != testing_mode
+):
+
     st.session_state.messages = []
+
     st.session_state.previous_testing_mode = testing_mode
+
+
+# ============================================================
+# 9. AGENTIC RAG MODE SELECTION
+# ============================================================
+
+st.subheader(
+    "Choose Assistant Intelligence"
+)
+
+assistant_mode = st.radio(
+
+    "Select how the assistant should answer:",
+
+    options=[
+
+        "🧠 Smart Assistant",
+
+        "📚 Documents Only"
+
+    ],
+
+    horizontal=True,
+
+    key="assistant_mode"
+)
+
+
+# Convert UI mode into backend mode.
+
+api_mode = (
+
+    "smart"
+
+    if assistant_mode == "🧠 Smart Assistant"
+
+    else "documents_only"
+
+)
+
+
+# Reset chat when assistant mode changes.
+
+if (
+    st.session_state.previous_assistant_mode
+    != api_mode
+):
+
+    st.session_state.messages = []
+
+    st.session_state.previous_assistant_mode = api_mode
+
+
+if api_mode == "smart":
+
+    st.caption(
+        "🧠 Uses uploaded documents when relevant. "
+        "If no relevant information is found, "
+        "it can answer using general Groq knowledge."
+    )
+
+else:
+
+    st.caption(
+        "📚 Answers strictly from uploaded documents. "
+        "It will not use general knowledge as a fallback."
+    )
+
 
 st.divider()
 
 
 # ============================================================
-# 7. SIDEBAR
+# 10. SIDEBAR
 # ============================================================
 
 with st.sidebar:
-    st.header("🧪 Testing Setup")
+
+    st.header(
+        "🧪 Testing Setup"
+    )
+
+
+    # --------------------------------------------------------
+    # SAMPLE DOCUMENT MODE
+    # --------------------------------------------------------
 
     if testing_mode == "🎬 Try Sample Movie Document":
-        st.markdown("### Default Sample")
+
+        st.markdown(
+            "### Default Sample"
+        )
+
         st.write(
-            "Use the built-in Top Movies document. Load it once, "
-            "then ask questions about The Dark Knight, Inception, "
-            "Interstellar and more."
+            "Use the built-in Top Movies document. "
+            "Load it once, then ask questions about "
+            "The Dark Knight, Inception, Interstellar and more."
         )
 
         st.download_button(
+
             label="⬇️ Download Sample TXT",
+
             data=SAMPLE_TEXT.strip(),
+
             file_name=SAMPLE_FILE_NAME,
+
             mime="text/plain",
-            use_container_width=True,
+
+            use_container_width=True
+
         )
 
+
         if st.button(
+
             "🚀 Load Sample Document",
+
             use_container_width=True,
-            disabled=st.session_state.sample_loaded,
+
+            disabled=st.session_state.sample_loaded
+
         ):
+
             try:
+
                 with st.spinner(
                     "Sending sample document to FastAPI and indexing..."
                 ):
+
                     result = load_sample_document()
 
-                st.success(result.get(
-                    "message",
-                    "Sample document processed successfully.",
-                ))
+                st.success(
+                    result.get(
+                        "message",
+                        "Sample document processed successfully."
+                    )
+                )
+
                 st.rerun()
 
             except Exception as error:
-                st.error(f"Could not load sample document: {error}")
+
+                st.error(
+                    f"Could not load sample document: {error}"
+                )
+
 
         if st.session_state.sample_loaded:
-            st.success("✅ Top Movies sample loaded through FastAPI.")
+
+            st.success(
+                "✅ Top Movies sample loaded through FastAPI."
+            )
 
         st.caption(
-            "Try asking: Who directed Inception? Which movie features Neo?"
+            "Try asking: Who directed Inception? "
+            "Which movie features Neo?"
         )
 
+
+    # --------------------------------------------------------
+    # USER DOCUMENT UPLOAD MODE
+    # --------------------------------------------------------
+
     else:
+
         st.markdown("### Upload Your Files")
 
         uploaded_files = st.file_uploader(
-            "Choose your documents",
-            type=SUPPORTED_FORMATS,
-            accept_multiple_files=True,
-            help="Supported formats: TXT, PDF, DOCX, CSV, XLSX and JSON.",
-        )
-
-        st.caption(
-            "Choose an access mode separately for each document."
-        )
-
-        access_modes = {}
-
-        if uploaded_files:
-            st.subheader("🔐 Document Access")
-
-            for index, uploaded_file in enumerate(uploaded_files):
-                file_name = os.path.basename(uploaded_file.name)
-                st.markdown(f"**{file_name}**")
-
-                access_modes[index] = st.radio(
-                    f"Access mode for {file_name}",
-                    options=["Private", "Public"],
-                    index=0,
-                    horizontal=True,
-                    key=f"access_{index}_{file_name}",
-                )
-                st.divider()
+        "Choose your documents",
+        type=SUPPORTED_FORMATS,
+        accept_multiple_files=True,
+        help="Supported formats: TXT, PDF, DOCX, CSV, XLSX and JSON."
+    )
 
         if st.button(
             "🚀 Process Documents",
             use_container_width=True,
-            disabled=not uploaded_files,
-        ):
-            process_user_documents(uploaded_files, access_modes)
+        disabled=not uploaded_files
+    ):
+
+            process_user_documents(uploaded_files)
+
+
+    # --------------------------------------------------------
+    # PROCESSED DOCUMENTS
+    # --------------------------------------------------------
 
     st.divider()
-    st.subheader("📁 Processed Documents")
+
+    st.subheader(
+        "📁 Processed Documents"
+    )
+
 
     if st.session_state.processed_files:
-        for file_name, details in st.session_state.processed_files.items():
-            if details.get("access_mode") == "public":
-                st.markdown(f"🌐 **{file_name}**")
-            else:
-                st.markdown(f"🔒 **{file_name}**")
+
+        for file_name in st.session_state.processed_files:
+
+            st.markdown(
+                f"📄 **{file_name}**"
+            )
+
     else:
-        st.caption("No documents processed in this session yet.")
+
+        st.caption(
+            "No documents processed in this session yet."
+        )
+
+
+    # --------------------------------------------------------
+    # SYSTEM INFORMATION
+    # --------------------------------------------------------
 
     st.divider()
-    st.subheader("⚙️ System Information")
+
+    st.subheader(
+        "⚙️ System Information"
+    )
+
     st.write("**Frontend:** Streamlit")
+
     st.write("**Backend API:** FastAPI")
+
     st.write("**LLM:** Groq API")
+
     st.write("**Vector DB:** ChromaDB")
+
     st.write("**Embeddings:** MiniLM-L6-v2")
+
     st.write("**Retrieval:** Hybrid Search")
+
     st.write("**Keyword Search:** BM25")
-    st.write("**Ranking:** RRF")
-    st.write("**Image Search:** SerpApi")
-    st.write("**Framework:** LangChain")
+
+    st.write("**Ranking:** Reciprocal Rank Fusion")
+
+    st.write("**Agent Framework:** LangGraph")
+
+    st.write("**Image Search:** SerpAPI")
+
+    st.write("**LLM Framework:** LangChain")
 
 
 # ============================================================
-# 8. MODE STATUS AND CHAT READINESS
+# 11. MODE STATUS AND CHAT READINESS
 # ============================================================
 
 if testing_mode == "🎬 Try Sample Movie Document":
+
     document_ready = st.session_state.sample_loaded
 
     if document_ready:
+
         st.success(
-            "🎬 Top Movies sample is loaded. Ask a question below."
-        )
-    else:
-        st.info(
-            "Click **Load Sample Document** in the sidebar to begin."
+            "🎬 Top Movies sample is loaded."
         )
 
+    else:
+
+        st.info(
+            "Sample document is not loaded yet."
+        )
+
+
 else:
+
     document_ready = st.session_state.user_documents_loaded
 
     if document_ready:
+
         st.success(
-            "📁 Your documents have been processed. Ask a question below."
+            "📁 Your documents have been processed."
         )
+
     else:
+
         st.info(
-            "Upload and process at least one document from the sidebar."
+            "No user documents have been uploaded in this session."
         )
+
+
+# Smart Assistant works even without documents.
+
+if api_mode == "smart":
+
+    st.info(
+        "🧠 Smart Assistant is ready. "
+        "You can ask questions even without uploading documents."
+    )
+
+else:
+
+    st.info(
+        "📚 Documents Only mode is active. "
+        "Answers will only be generated when relevant "
+        "document information is available."
+    )
 
 
 # ============================================================
-# 9. DISPLAY CHAT HISTORY
+# 12. DISPLAY CHAT HISTORY
 # ============================================================
 
 for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+
+    with st.chat_message(
+        message["role"]
+    ):
+
+        st.markdown(
+            message["content"]
+        )
 
         if message["role"] == "assistant":
-            display_sources(message.get("sources", []))
-            display_images(message.get("images", []))
+
+            display_sources(
+                message.get("sources", [])
+            )
+
+            display_images(
+                message.get("images", [])
+            )
 
 
 # ============================================================
-# 10. CHAT INPUT AND FASTAPI QUESTION REQUEST
+# 13. CHAT INPUT
 # ============================================================
 
-if document_ready:
-    question = st.chat_input(
-        "Ask something about your selected documents..."
-    )
-else:
-    question = None
+# Chat input is always enabled.
+# Smart Assistant does not require uploaded documents.
+
+question = st.chat_input(
+    "Ask your question..."
+)
+
+
+# ============================================================
+# 14. AGENTIC RAG QUESTION PROCESSING
+# ============================================================
 
 if question:
+
+
+    # --------------------------------------------------------
+    # SAVE USER QUESTION
+    # --------------------------------------------------------
+
     st.session_state.messages.append({
+
         "role": "user",
-        "content": question,
+
+        "content": question
+
     })
 
+
     with st.chat_message("user"):
-        st.markdown(question)
+
+        st.markdown(
+            question
+        )
+
+
+    # --------------------------------------------------------
+    # BUILD CONVERSATION HISTORY
+    # --------------------------------------------------------
+
+    # Exclude the current question because it is
+    # already being passed separately.
+
+    chat_history = [
+
+        {
+
+            "role": message["role"],
+
+            "content": message["content"]
+
+        }
+
+        for message in st.session_state.messages[:-1]
+
+        if message["role"] in [
+            "user",
+            "assistant"
+        ]
+
+    ]
+
+
+    # --------------------------------------------------------
+    # SEND REQUEST TO FASTAPI
+    # --------------------------------------------------------
 
     with st.chat_message("assistant"):
+
         with st.spinner(
-            "Sending question to FastAPI, retrieving documents and generating answer..."
+            "🤖 Agentic RAG is processing your question..."
         ):
+
             try:
-                # Streamlit -> HTTP request -> FastAPI -> existing RAG pipeline
-                result = ask_question_api(question)
+
+                result = ask_question_api(
+
+                    question=question,
+
+                    mode=api_mode,
+
+                    chat_history=chat_history
+
+                )
+
+
+                # ------------------------------------------------
+                # EXTRACT RESPONSE
+                # ------------------------------------------------
 
                 answer = result.get(
-                    "answer",
-                    "No answer was generated.",
-                )
-                sources = result.get("sources", [])
-                images = result.get("images", [])
 
-                st.markdown(answer)
-                display_sources(sources)
-                display_images(images)
+                    "answer",
+
+                    "No answer was generated."
+
+                )
+
+                sources = result.get(
+
+                    "sources",
+
+                    []
+
+                )
+
+                images = result.get(
+
+                    "images",
+
+                    []
+
+                )
+
+
+                # ------------------------------------------------
+                # DISPLAY ANSWER
+                # ------------------------------------------------
+
+                st.markdown(
+                    answer
+                )
+
+
+                # ------------------------------------------------
+                # DISPLAY DOCUMENT SOURCES
+                # ------------------------------------------------
+
+                display_sources(
+                    sources
+                )
+
+
+                # ------------------------------------------------
+                # DISPLAY IMAGE RESULTS
+                # ------------------------------------------------
+
+                display_images(
+                    images
+                )
+
+
+                # ------------------------------------------------
+                # SAVE ASSISTANT RESPONSE
+                # ------------------------------------------------
 
                 st.session_state.messages.append({
+
                     "role": "assistant",
+
                     "content": answer,
+
                     "sources": sources,
-                    "images": images,
+
+                    "images": images
+
                 })
 
+
             except Exception as error:
+
                 error_message = (
+
                     "Something went wrong while communicating "
+
                     f"with the FastAPI backend: {error}"
+
                 )
-                st.error(error_message)
+
+                st.error(
+                    error_message
+                )
+
+
+                # Save error message in chat history.
 
                 st.session_state.messages.append({
+
                     "role": "assistant",
+
                     "content": error_message,
+
                     "sources": [],
-                    "images": [],
+
+                    "images": []
+
                 })
