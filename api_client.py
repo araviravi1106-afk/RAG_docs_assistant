@@ -8,17 +8,14 @@ import streamlit as st
 # 1. API CONFIGURATION
 # ==========================================
 
-DEFAULT_API_URL = "http://127.0.0.1:8000"
+DEFAULT_API_URL = "https://rag-docs-assistant-q9e9.onrender.com"
 
 
 def get_config(key, default=None):
-
     try:
         value = st.secrets.get(key)
-
         if value:
             return value
-
     except Exception:
         pass
 
@@ -40,10 +37,7 @@ API_KEY = get_config("API_KEY", "")
 CONNECT_TIMEOUT = 30
 READ_TIMEOUT = 600
 
-TIMEOUT = (
-    CONNECT_TIMEOUT,
-    READ_TIMEOUT
-)
+TIMEOUT = (CONNECT_TIMEOUT, READ_TIMEOUT)
 
 
 # ==========================================
@@ -51,7 +45,6 @@ TIMEOUT = (
 # ==========================================
 
 def get_headers():
-
     headers = {
         "Accept": "application/json"
     }
@@ -67,25 +60,19 @@ def get_headers():
 # ==========================================
 
 def handle_response(response, operation):
-
     try:
         response.raise_for_status()
-
     except requests.HTTPError as error:
-
         status = response.status_code
         detail = response.text[:1500]
 
         raise RuntimeError(
-            f"{operation} failed "
-            f"(HTTP {status}): {detail}"
+            f"{operation} failed (HTTP {status}): {detail}"
         ) from error
 
     try:
         return response.json()
-
     except ValueError as error:
-
         raise RuntimeError(
             f"{operation}: Backend returned invalid JSON."
         ) from error
@@ -96,9 +83,7 @@ def handle_response(response, operation):
 # ==========================================
 
 def check_api_connection():
-
     try:
-
         response = requests.get(
             f"{API_URL}/health",
             headers=get_headers(),
@@ -106,13 +91,10 @@ def check_api_connection():
         )
 
         response.raise_for_status()
-
         return True
 
     except requests.RequestException as error:
-
         print("API Connection Error:", error)
-
         return False
 
 
@@ -121,7 +103,6 @@ def check_api_connection():
 # ==========================================
 
 def upload_document_api(uploaded_file):
-
     files = {
         "file": (
             uploaded_file.name,
@@ -131,7 +112,6 @@ def upload_document_api(uploaded_file):
     }
 
     try:
-
         response = requests.post(
             f"{API_URL}/upload",
             headers=get_headers(),
@@ -139,20 +119,14 @@ def upload_document_api(uploaded_file):
             timeout=TIMEOUT
         )
 
-        return handle_response(
-            response,
-            "Document upload"
-        )
+        return handle_response(response, "Document upload")
 
     except requests.Timeout as error:
-
         raise RuntimeError(
-            "Document upload timed out. "
-            "Please try again."
+            "Document upload timed out. Please try again."
         ) from error
 
     except requests.RequestException as error:
-
         raise RuntimeError(
             f"Cannot connect to FastAPI: {str(error)}"
         ) from error
@@ -162,23 +136,12 @@ def upload_document_api(uploaded_file):
 # 7. AGENTIC RAG CHAT API
 # ==========================================
 
-def ask_question_api(
-    question,
-    mode="smart",
-    chat_history=None
-):
-
+def ask_question_api(question, mode="smart", chat_history=None):
     if not question or not question.strip():
-
-        raise ValueError(
-            "Question cannot be empty."
-        )
+        raise ValueError("Question cannot be empty.")
 
     if mode not in ["smart", "documents_only"]:
-
-        raise ValueError(
-            "Invalid mode. Use smart or documents_only."
-        )
+        raise ValueError("Invalid mode. Use smart or documents_only.")
 
     if chat_history is None:
         chat_history = []
@@ -190,7 +153,6 @@ def ask_question_api(
     }
 
     try:
-
         response = requests.post(
             f"{API_URL}/chat",
             headers=get_headers(),
@@ -198,20 +160,14 @@ def ask_question_api(
             timeout=TIMEOUT
         )
 
-        return handle_response(
-            response,
-            "Chat request"
-        )
+        return handle_response(response, "Chat request")
 
     except requests.Timeout as error:
-
         raise RuntimeError(
-            "Chat request timed out. "
-            "Please try again."
+            "Chat request timed out. Please try again."
         ) from error
 
     except requests.RequestException as error:
-
         raise RuntimeError(
             f"Cannot connect to FastAPI: {str(error)}"
         ) from error
@@ -222,22 +178,16 @@ def ask_question_api(
 # ==========================================
 
 def get_api_info():
-
     try:
-
         response = requests.get(
             f"{API_URL}/info",
             headers=get_headers(),
             timeout=(15, 30)
         )
 
-        return handle_response(
-            response,
-            "API information request"
-        )
+        return handle_response(response, "API information request")
 
     except requests.RequestException as error:
-
         raise RuntimeError(
             f"Unable to retrieve API information: {str(error)}"
         ) from error
@@ -248,5 +198,4 @@ def get_api_info():
 # ==========================================
 
 def get_api_url():
-
     return API_URL
