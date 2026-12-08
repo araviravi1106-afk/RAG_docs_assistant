@@ -296,6 +296,7 @@ def display_images(images):
 # LOAD SAMPLE DOCUMENT
 # ============================================================
 
+
 def load_sample_document():
     """
     Send the built-in sample document to FastAPI.
@@ -306,7 +307,6 @@ def load_sample_document():
     )
 
     sample_file.name = SAMPLE_FILE_NAME
-
     sample_file.type = "text/plain"
 
     response = upload_document_api(
@@ -323,7 +323,6 @@ def load_sample_document():
     }
 
     return response
-
 
 # ============================================================
 # PROCESS USER DOCUMENTS
