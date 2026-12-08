@@ -47,3 +47,4 @@ openpyxl
 # IMAGE PROCESSING
 # ==========================================
 Pillow
+langchain-huggingface
